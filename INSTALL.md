@@ -52,6 +52,10 @@ Note 3 : OpenJPEG encoder and decoder (not the library itself !) depends on seve
 ```
 sudo apt-get install liblcms2-dev  libtiff-dev libpng-dev libz-dev
 ```
+On an openSUSE system you can also simply install these libraries with:
+```
+sudo zypper install liblcms2-devel libtiff-devel libpng16-devel zlib-devel
+```
 
 Note 4 : On MacOS, if it does not work, try adding the following flag to the cmake command :
 ```
