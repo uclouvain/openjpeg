@@ -103,6 +103,12 @@ SIZmarker_param_t get_SIZmkrdata_from_j2kstream(Byte_t *SIZstream)
     SIZ.YTOsiz = big4(SIZstream + 32);
     SIZ.Csiz   = big2(SIZstream + 36);
 
+    /* The JPIP structure stores component parameters in three-byte arrays. */
+    if (SIZ.Csiz > 3) {
+        memset(&SIZ, 0, sizeof(SIZ));
+        return SIZ;
+    }
+
     SIZ.XTnum  = (SIZ.Xsiz - SIZ.XTOsiz + SIZ.XTsiz - 1) / SIZ.XTsiz;
     SIZ.YTnum  = (SIZ.Ysiz - SIZ.YTOsiz + SIZ.YTsiz - 1) / SIZ.YTsiz;
 
