@@ -478,7 +478,10 @@ OPJ_BOOL set_mainmhixdata(box_param_t *cidx_box, codestream_param_t codestream,
     opj_free(mhix_box);
 
     sizmkidx = search_markeridx(0xff51, mhix);
-    set_SIZmkrdata(sizmkidx, codestream, &(jp2idx->SIZ));
+    if (!set_SIZmkrdata(sizmkidx, codestream, &(jp2idx->SIZ))) {
+        delete_mhixbox(&mhix);
+        return OPJ_FALSE;
+    }
 
     codmkidx = search_markeridx(0xff52, mhix);
     set_CODmkrdata(codmkidx, codestream, &(jp2idx->COD));
@@ -657,6 +660,14 @@ OPJ_BOOL set_SIZmkrdata(markeridx_param_t *sizmkidx,
     SIZ->XTOsiz = fetch_marker4bytebigendian(sizmkr, 28);
     SIZ->YTOsiz = fetch_marker4bytebigendian(sizmkr, 32);
     SIZ->Csiz   = fetch_marker2bytebigendian(sizmkr, 36);
+
+    /* The JPIP structure stores component parameters for three components. */
+    if (SIZ->Csiz == 0 || SIZ->Csiz > sizeof(SIZ->Ssiz) ||
+            SIZ->XTsiz == 0 || SIZ->YTsiz == 0 ||
+            SIZ->Lsiz != 38 + 3 * SIZ->Csiz) {
+        fprintf(FCGI_stderr, "Error: unsupported SIZ component count\n");
+        return OPJ_FALSE;
+    }
 
     SIZ->XTnum  = (SIZ->Xsiz - SIZ->XTOsiz + SIZ->XTsiz - 1) / SIZ->XTsiz;
     SIZ->YTnum  = (SIZ->Ysiz - SIZ->YTOsiz + SIZ->YTsiz - 1) / SIZ->YTsiz;
