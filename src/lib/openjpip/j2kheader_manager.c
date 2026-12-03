@@ -103,8 +103,12 @@ SIZmarker_param_t get_SIZmkrdata_from_j2kstream(Byte_t *SIZstream)
     SIZ.YTOsiz = big4(SIZstream + 32);
     SIZ.Csiz   = big2(SIZstream + 36);
 
-    /* The JPIP structure stores component parameters in three-byte arrays. */
-    if (SIZ.Csiz > 3) {
+    /* The JPIP structure currently stores component parameters for three
+     * components. Reject unsupported headers before calculating tile counts
+     * or indexing those fixed-size arrays. */
+    if (SIZ.Csiz == 0 || SIZ.Csiz > sizeof(SIZ.Ssiz) ||
+            SIZ.XTsiz == 0 || SIZ.YTsiz == 0 ||
+            SIZ.Lsiz != 38 + 3 * SIZ.Csiz) {
         memset(&SIZ, 0, sizeof(SIZ));
         return SIZ;
     }
