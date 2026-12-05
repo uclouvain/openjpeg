@@ -12882,7 +12882,8 @@ static void opj_get_tile_dimensions(opj_image_t * l_image,
     *l_height = (OPJ_UINT32)(l_tilec->y1 - l_tilec->y0);
     *l_offset_x = opj_uint_ceildiv(l_image->x0, l_img_comp->dx);
     *l_offset_y = opj_uint_ceildiv(l_image->y0, l_img_comp->dy);
-    *l_image_width = opj_uint_ceildiv(l_image->x1 - l_image->x0, l_img_comp->dx);
+    *l_image_width = opj_uint_ceildiv(l_image->x1, l_img_comp->dx) -
+                     opj_uint_ceildiv(l_image->x0, l_img_comp->dx);
     *l_stride = *l_image_width - *l_width;
     *l_tile_offset = ((OPJ_UINT32)l_tilec->x0 - *l_offset_x) + ((
                          OPJ_UINT32)l_tilec->y0 - *l_offset_y) * *l_image_width;
