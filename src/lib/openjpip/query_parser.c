@@ -39,7 +39,6 @@
 #endif
 
 #include <stdio.h>
-#include <assert.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -66,11 +65,15 @@ query_param_t * get_initquery(void);
  * get a pair of field name and value from the string starting fieldname=fieldval&... format
  *
  * @param[in] stringptr pointer to the beginning of the parsing string
- * @param[out] fieldname string to copy the field name, if not found, NULL
- * @param[out] fieldval string to copy the field value, if not found, NULL
+ * @param[out] fieldname string to copy the field name, empty if not found
+ * @param[in] fieldname_size size of the fieldname buffer
+ * @param[out] fieldval string to copy the field value, empty if not found
+ * @param[in] fieldval_size size of the fieldval buffer
  * @return pointer to the next field string, if there is none, NULL
  */
-char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval);
+char * get_fieldparam(const char *stringptr, char *fieldname,
+                      size_t fieldname_size, char *fieldval,
+                      size_t fieldval_size);
 
 void parse_cclose(char *src, query_param_t *query_param);
 void parse_metareq(char *field, query_param_t *query_param);
@@ -97,7 +100,8 @@ query_param_t * parse_query(const char *query_string)
 
     while (pquery != NULL) {
 
-        pquery = get_fieldparam(pquery, fieldname, fieldval);
+        pquery = get_fieldparam(pquery, fieldname, sizeof(fieldname), fieldval,
+                                sizeof(fieldval));
 
         if (fieldname[0] != '\0') {
             if (strcasecmp(fieldname, "target") == 0) {
@@ -208,14 +212,18 @@ query_param_t * get_initquery(void)
 }
 
 
-char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval)
+char * get_fieldparam(const char *stringptr, char *fieldname,
+                      size_t fieldname_size, char *fieldval,
+                      size_t fieldval_size)
 {
     char *eqp, *andp, *nexfieldptr;
+    size_t namelen, vallen;
+
+    fieldname[0] = '\0';
+    fieldval[0] = '\0';
 
     if ((eqp = strchr(stringptr, '=')) == NULL) {
         fprintf(stderr, "= not found\n");
-        strcpy(fieldname, "");
-        strcpy(fieldval, "");
         return NULL;
     }
     if ((andp = strchr(stringptr, '&')) == NULL) {
@@ -225,12 +233,22 @@ char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval)
         nexfieldptr = andp + 1;
     }
 
-    assert((size_t)(eqp - stringptr));
-    strncpy(fieldname, stringptr, (size_t)(eqp - stringptr));
-    fieldname[eqp - stringptr] = '\0';
-    assert(andp - eqp - 1 >= 0);
-    strncpy(fieldval, eqp + 1, (size_t)(andp - eqp - 1));
-    fieldval[andp - eqp - 1] = '\0';
+    /* a '&' ahead of the '=' means this field carries no value */
+    if (andp < eqp) {
+        return nexfieldptr;
+    }
+
+    namelen = (size_t)(eqp - stringptr);
+    vallen = (size_t)(andp - eqp - 1);
+    if ((namelen >= fieldname_size) || (vallen >= fieldval_size)) {
+        fprintf(stderr, "field name or value is too long, field skipped\n");
+        return nexfieldptr;
+    }
+
+    memcpy(fieldname, stringptr, namelen);
+    fieldname[namelen] = '\0';
+    memcpy(fieldval, eqp + 1, vallen);
+    fieldval[vallen] = '\0';
 
     return nexfieldptr;
 }
@@ -318,33 +336,68 @@ void parse_cclose(char *src, query_param_t *query_param)
 void parse_req_box_prop(char *req_box_prop, int idx,
                         query_param_t *query_param);
 
-void parse_metareq(char *field, query_param_t *query_param)
+/*
+ * store one req-box-prop element of a metareq field into the query parameters
+ *
+ * @param[in] src first character of the element
+ * @param[in] len number of characters of the element
+ * @param[in] idx slot the element is stored in
+ * @param[in,out] query_param query parameters
+ * @return OPJ_FALSE if the element does not fit, OPJ_TRUE otherwise
+ */
+static OPJ_BOOL store_req_box_prop(const char *src, size_t len, int idx,
+                                   query_param_t *query_param)
 {
     char req_box_prop[20];
+
+    if (idx >= MAX_NUMOFBOX) {
+        fprintf(stderr, "metareq: at most %d box requests are handled\n",
+                MAX_NUMOFBOX);
+        return OPJ_FALSE;
+    }
+    if (len >= sizeof(req_box_prop)) {
+        fprintf(stderr, "metareq: req-box-prop is too long\n");
+        return OPJ_FALSE;
+    }
+
+    memset(req_box_prop, 0, sizeof(req_box_prop));
+    memcpy(req_box_prop, src, len);
+    parse_req_box_prop(req_box_prop, idx, query_param);
+
+    return OPJ_TRUE;
+}
+
+void parse_metareq(char *field, query_param_t *query_param)
+{
     char *ptr, *src;
     int numofboxreq = 0;
 
-    memset(req_box_prop, 0, 20);
-
     /* req-box-prop*/
     ptr = strchr(field, '[');
+    if (ptr == NULL) {
+        fprintf(stderr, "metareq: '[' not found\n");
+        return;
+    }
     ptr++;
     src = ptr;
     while (*ptr != ']') {
+        if (*ptr == '\0') {
+            fprintf(stderr, "metareq: ']' not found\n");
+            return;
+        }
         if (*ptr == ';') {
-            assert(ptr - src >= 0);
-            strncpy(req_box_prop, src, (size_t)(ptr - src));
-            parse_req_box_prop(req_box_prop, numofboxreq++, query_param);
-            ptr++;
-            src = ptr;
-            memset(req_box_prop, 0, 20);
+            if (!store_req_box_prop(src, (size_t)(ptr - src), numofboxreq++,
+                                    query_param)) {
+                return;
+            }
+            src = ptr + 1;
         }
         ptr++;
     }
-    assert(ptr - src >= 0);
-    strncpy(req_box_prop, src, (size_t)(ptr - src));
-
-    parse_req_box_prop(req_box_prop, numofboxreq++, query_param);
+    if (!store_req_box_prop(src, (size_t)(ptr - src), numofboxreq,
+                            query_param)) {
+        return;
+    }
 
     if ((ptr = strchr(field, 'R'))) {
         sscanf(ptr + 1, "%d", &(query_param->root_bin));
