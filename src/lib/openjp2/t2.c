@@ -131,6 +131,7 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
 
 static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                                         opj_tcd_tile_t *p_tile,
+                                        opj_tcp_t *p_tcp,
                                         opj_pi_iterator_t *p_pi,
                                         OPJ_BYTE *p_src_data,
                                         OPJ_UINT32 * p_data_read,
@@ -140,6 +141,7 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
 
 static OPJ_BOOL opj_t2_skip_packet_data(opj_t2_t* p_t2,
                                         opj_tcd_tile_t *p_tile,
+                                        opj_tcp_t *p_tcp,
                                         opj_pi_iterator_t *p_pi,
                                         OPJ_UINT32 * p_data_read,
                                         OPJ_UINT32 p_max_length,
@@ -645,8 +647,8 @@ static OPJ_BOOL opj_t2_decode_packet(opj_t2_t* p_t2,
     /* we should read data for the packet */
     if (l_read_data) {
         l_nb_bytes_read = 0;
-
-        if (! opj_t2_read_packet_data(p_t2, p_tile, p_pi, p_src, &l_nb_bytes_read,
+        
+        if (! opj_t2_read_packet_data(p_t2, p_tile, p_tcp, p_pi, p_src, &l_nb_bytes_read,
                                       p_max_length, p_pack_info, p_manager)) {
             return OPJ_FALSE;
         }
@@ -1034,7 +1036,7 @@ static OPJ_BOOL opj_t2_skip_packet(opj_t2_t* p_t2,
     if (l_read_data) {
         l_nb_bytes_read = 0;
 
-        if (! opj_t2_skip_packet_data(p_t2, p_tile, p_pi, &l_nb_bytes_read,
+        if (! opj_t2_skip_packet_data(p_t2, p_tile, p_tcp, p_pi, &l_nb_bytes_read,
                                       p_max_length, p_pack_info, p_manager)) {
             return OPJ_FALSE;
         }
@@ -1272,12 +1274,45 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
             }
             n = (OPJ_INT32)l_cblk->numnewpasses;
 
-            if ((p_tcp->tccps[p_pi->compno].cblksty & J2K_CCP_CBLKSTY_HT) != 0)
+            if ((p_tcp->tccps[p_pi->compno].cblksty & J2K_CCP_CBLKSTY_HT) != 0) {
+                if (l_segno == 0 && (l_cblk->segs->len > 0 || l_cblk->segs->complete)) {
+                    ++l_segno;
+                    if (! opj_t2_init_seg(l_cblk, l_segno, p_tcp->tccps[p_pi->compno].cblksty, 0)) {
+                        opj_bio_destroy(l_bio);
+                        return OPJ_FALSE;
+                    }
+                }
+
                 do {
                     OPJ_UINT32 bit_number;
-                    l_cblk->segs[l_segno].numnewpasses = l_segno == 0 ? 1 : (OPJ_UINT32)n;
-                    bit_number = l_cblk->numlenbits + opj_uint_floorlog2(
-                                     l_cblk->segs[l_segno].numnewpasses);
+                    OPJ_UINT32 remaining_bits;
+                    OPJ_UINT32 passes_seg0;
+                    OPJ_BOOL can_have_cup;
+
+                    OPJ_UINT32 numnewpasses = (OPJ_UINT32)opj_int_min((OPJ_INT32)(
+                            l_cblk->segs[l_segno].maxpasses - l_cblk->segs[l_segno].numpasses), n);
+
+                    /* Assume that the first "real" coding pass is included here, if possible. */
+                    if (l_segno != 0) {
+                        bit_number = l_cblk->numlenbits + opj_uint_floorlog2(numnewpasses);
+                        remaining_bits = 0;
+                    } else {
+                        OPJ_UINT32 passes_mod3 = l_cblk->segs[0].numpasses % 3;
+                        can_have_cup = passes_mod3 == 0 || numnewpasses > (3 - passes_mod3);
+                        if (can_have_cup) {
+                            /* Assume that the first "real" CUP pass is present. */
+                            passes_seg0 = (l_cblk->segs[0].numpasses + numnewpasses - 1) / 3 * 3 
+                                          + 1 - l_cblk->segs[0].numpasses; 
+                            OPJ_UINT32 log_passes = opj_uint_floorlog2(passes_seg0);
+                            bit_number = l_cblk->numlenbits + log_passes;
+                            remaining_bits = opj_uint_floorlog2(numnewpasses) - log_passes;
+                        } else {
+                            /* Guaranteed all HTJ2K placeholder passes. */
+                            bit_number = l_cblk->numlenbits + opj_uint_floorlog2(numnewpasses);
+                            remaining_bits = 0;
+                        }
+                    }
+
                     if (bit_number > 32) {
                         opj_event_msg(p_manager, EVT_ERROR,
                                       "Invalid bit number %d in opj_t2_read_packet_header()\n",
@@ -1285,10 +1320,37 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
                         opj_bio_destroy(l_bio);
                         return OPJ_FALSE;
                     }
+
                     l_cblk->segs[l_segno].newlen = opj_bio_read(l_bio, bit_number);
+
+                    if (l_segno == 0) {
+                        /* Check if our assumption was correct... */
+                        if (!can_have_cup && l_cblk->segs[l_segno].newlen > 0) {
+                            opj_event_msg(p_manager, EVT_ERROR,
+                                    "Placeholder HT segment has length of %d bytes\n",
+                                    l_cblk->segs[l_segno].newlen);
+                            opj_bio_destroy(l_bio);
+                            return OPJ_FALSE;
+                        }
+                        if (l_cblk->segs[l_segno].newlen == 0) {
+                            /* Assumption was wrong... Placeholder passes : discard remaining length bits. */
+                            OPJ_UINT32 remaining_size = opj_bio_read(l_bio, remaining_bits);
+                            if (remaining_size > 0) {
+                                opj_event_msg(p_manager, EVT_ERROR,
+                                      "Remaining size should equal zero in opj_t2_read_packet_header(); equal %d instead\n",
+                                      remaining_size);
+                                opj_bio_destroy(l_bio);
+                                return OPJ_FALSE;
+                            }
+                        } else {
+                            numnewpasses = passes_seg0;
+                        }
+                    }
+
+                    l_cblk->segs[l_segno].numnewpasses = numnewpasses;
+                      
                     JAS_FPRINTF(stderr, "included=%d numnewpasses=%d increment=%d len=%d \n",
-                                l_included, l_cblk->segs[l_segno].numnewpasses, l_increment,
-                                l_cblk->segs[l_segno].newlen);
+                                l_included, l_cblk->segs[l_segno].numnewpasses, l_increment, l_cblk->segs[l_segno].newlen);
 
                     n -= (OPJ_INT32)l_cblk->segs[l_segno].numnewpasses;
                     if (n > 0) {
@@ -1300,7 +1362,7 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
                         }
                     }
                 } while (n > 0);
-            else
+            } else {
                 do {
                     OPJ_UINT32 bit_number;
                     l_cblk->segs[l_segno].numnewpasses = (OPJ_UINT32)opj_int_min((OPJ_INT32)(
@@ -1329,7 +1391,7 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
                         }
                     }
                 } while (n > 0);
-
+            }
             ++l_cblk;
         }
     }
@@ -1383,6 +1445,7 @@ static OPJ_BOOL opj_t2_read_packet_header(opj_t2_t* p_t2,
 
 static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                                         opj_tcd_tile_t *p_tile,
+                                        opj_tcp_t *p_tcp,
                                         opj_pi_iterator_t *p_pi,
                                         OPJ_BYTE *p_src_data,
                                         OPJ_UINT32 * p_data_read,
@@ -1401,6 +1464,8 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
 
     OPJ_ARG_NOT_USED(p_t2);
     OPJ_ARG_NOT_USED(pack_info);
+
+    OPJ_BOOL htj2k = (p_tcp->tccps[p_pi->compno].cblksty & J2K_CCP_CBLKSTY_HT) != 0;
 
     l_band = l_res->bands;
     for (bandno = 0; bandno < l_res->numbands; ++bandno) {
@@ -1439,6 +1504,11 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                 l_seg = &l_cblk->segs[l_cblk->numsegs - 1];
 
                 if (l_seg->numpasses == l_seg->maxpasses) {
+                    ++l_seg;
+                    ++l_cblk->numsegs;
+                }
+
+                if (htj2k && l_cblk->numsegs == 1 && (l_seg->len > 0 || l_seg->complete)) {
                     ++l_seg;
                     ++l_cblk->numsegs;
                 }
@@ -1515,7 +1585,23 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                 l_seg->numpasses += l_seg->numnewpasses;
                 l_cblk->numnewpasses -= l_seg->numnewpasses;
 
-                l_seg->real_num_passes = l_seg->numpasses;
+                /* If the pass length is 0 for segment 0 (i.e., HTJ2K placeholder pass), then the passes
+                   are not "real" passes. Don't add them to real_num_passes. */
+                if (htj2k && l_seg == l_cblk->segs) {
+                    if (l_seg->len > 0) {
+                        l_seg->real_num_passes = 1;
+                        l_seg->complete = OPJ_TRUE;
+                        OPJ_UINT32 skipped_zerobps = l_seg->numpasses / 3; // One zero bit plane for every three placeholder passes
+                        if (skipped_zerobps > l_cblk->numbps) {
+                            opj_event_msg(p_manager, EVT_ERROR,
+                                          "Number of zero bit planes is greater than numbps.");
+                            return OPJ_FALSE;
+                        }
+                        l_cblk->numbps -= skipped_zerobps;
+                    }
+                } else {
+                    l_seg->real_num_passes = l_seg->numpasses;
+                }
 
                 if (l_cblk->numnewpasses > 0) {
                     ++l_seg;
@@ -1542,6 +1628,7 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
 
 static OPJ_BOOL opj_t2_skip_packet_data(opj_t2_t* p_t2,
                                         opj_tcd_tile_t *p_tile,
+                                        opj_tcp_t *p_tcp,
                                         opj_pi_iterator_t *p_pi,
                                         OPJ_UINT32 * p_data_read,
                                         OPJ_UINT32 p_max_length,
@@ -1557,6 +1644,8 @@ static OPJ_BOOL opj_t2_skip_packet_data(opj_t2_t* p_t2,
 
     OPJ_ARG_NOT_USED(p_t2);
     OPJ_ARG_NOT_USED(pack_info);
+
+    OPJ_BOOL htj2k = (p_tcp->tccps[p_pi->compno].cblksty & J2K_CCP_CBLKSTY_HT) != 0;
 
     *p_data_read = 0;
     l_band = l_res->bands;
@@ -1588,6 +1677,11 @@ static OPJ_BOOL opj_t2_skip_packet_data(opj_t2_t* p_t2,
                 l_seg = &l_cblk->segs[l_cblk->numsegs - 1];
 
                 if (l_seg->numpasses == l_seg->maxpasses) {
+                    ++l_seg;
+                    ++l_cblk->numsegs;
+                }
+
+                if (htj2k && l_cblk->numsegs == 1 && (l_seg->len > 0 || l_seg->complete)) {
                     ++l_seg;
                     ++l_cblk->numsegs;
                 }
@@ -1640,6 +1734,11 @@ static OPJ_BOOL opj_t2_skip_packet_data(opj_t2_t* p_t2,
 
                 l_seg->numpasses += l_seg->numnewpasses;
                 l_cblk->numnewpasses -= l_seg->numnewpasses;
+
+                if (htj2k && l_seg == l_cblk->segs && l_seg->newlen > 0) {
+                    l_seg->complete = OPJ_TRUE;
+                }
+
                 if (l_cblk->numnewpasses > 0) {
                     ++l_seg;
                     ++l_cblk->numsegs;
@@ -1692,6 +1791,14 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
         } else {
             seg->maxpasses = (((seg - 1)->maxpasses == 1) ||
                               ((seg - 1)->maxpasses == 10)) ? 2 : 1;
+        }
+    } else if (cblksty & J2K_CCP_CBLKSTY_HT) {
+        if (first) {
+            seg->maxpasses = 112; /* hard limit of placeholder passes + 1 for first "real" CUP */
+        } else if (index & 0x1) {
+            seg->maxpasses = 2;
+        } else {
+            seg->maxpasses = 1;
         }
     } else {
         /* See paragraph "B.10.6 Number of coding passes" of the standard.

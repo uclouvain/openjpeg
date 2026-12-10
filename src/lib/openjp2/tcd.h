@@ -114,6 +114,8 @@ typedef struct opj_tcd_seg {
     OPJ_UINT32 numnewpasses;
     /* Codestream length for this segment for current packed. Transitory value */
     OPJ_UINT32 newlen;
+    /* Tells us whether an HTJ2K segment is complete. We may finish a segment before its `maxpasses`. */
+    OPJ_BOOL complete;
 } opj_tcd_seg_t;
 
 /** Code-block for decoding */
