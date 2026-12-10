@@ -1597,8 +1597,28 @@ OPJ_UINT32 opj_get_encoding_packet_count(const opj_image_t *p_image,
     opj_get_all_encoding_parameters(p_image, p_cp, p_tile_no, &l_tx0, &l_tx1,
                                     &l_ty0, &l_ty1, &l_dx_min, &l_dy_min, &l_max_prec, &l_max_res, NULL);
 
-    return p_cp->tcps[p_tile_no].numlayers * l_max_prec * p_image->numcomps *
-           l_max_res;
+    /* Check for potential integer overflow in packet count calculation */
+    OPJ_UINT32 l_numlayers = p_cp->tcps[p_tile_no].numlayers;
+    OPJ_UINT32 l_numcomps = p_image->numcomps;
+    
+    /* Step 1: numlayers * l_max_prec */
+    if (l_max_prec > 0 && l_numlayers > OPJ_UINT32_MAX / l_max_prec) {
+        return 0;
+    }
+    OPJ_UINT32 temp1 = l_numlayers * l_max_prec;
+    
+    /* Step 2: temp1 * numcomps */
+    if (l_numcomps > 0 && temp1 > OPJ_UINT32_MAX / l_numcomps) {
+        return 0;
+    }
+    OPJ_UINT32 temp2 = temp1 * l_numcomps;
+    
+    /* Step 3: temp2 * l_max_res */
+    if (l_max_res > 0 && temp2 > OPJ_UINT32_MAX / l_max_res) {
+        return 0;
+    }
+    
+    return temp2 * l_max_res;
 }
 
 
