@@ -9,6 +9,7 @@ set(unit_test
   testempty0
   testempty1
   testempty2
+  test_tcd_zero_width_tile
 )
 foreach(ut ${unit_test})
   add_executable(${ut} ${ut}.c)
