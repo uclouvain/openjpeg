@@ -1426,7 +1426,7 @@ OPJ_UINT32 opj_tcd_get_decoded_tile_size(opj_tcd_t *p_tcd,
             w = (OPJ_UINT32)(l_res->x1 - l_res->x0);
             h = (OPJ_UINT32)(l_res->y1 - l_res->y0);
         }
-        if (h > 0 && UINT_MAX / w < h) {
+        if (w > 0 && h > 0 && UINT_MAX / w < h) {
             return UINT_MAX;
         }
         l_temp = w * h;
