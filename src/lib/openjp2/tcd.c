@@ -39,6 +39,10 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
+
 #include "opj_includes.h"
 #include "opj_common.h"
 
@@ -2330,6 +2334,40 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
                 l_current_ptr += l_stride;
             }
         } else {
+#ifdef __SSE2__
+            /* Clamping to [l_min - shift, l_max - shift] in float before rounding */
+            /* gives the same result as the scalar loop below (NaN maps to l_min, */
+            /* +/-inf to the bounds), as long as these bounds are exact floats. */
+            /* _mm_cvtps_epi32() rounds in the current mode, like opj_lrintf(). */
+            const OPJ_INT64 l_lo = (OPJ_INT64)l_min - l_tccp->m_dc_level_shift;
+            const OPJ_INT64 l_hi = (OPJ_INT64)l_max - l_tccp->m_dc_level_shift;
+            if (l_lo >= -(1 << 24) && l_hi <= (1 << 24)) {
+                const OPJ_FLOAT32 l_lo_f = (OPJ_FLOAT32)l_lo;
+                const OPJ_FLOAT32 l_hi_f = (OPJ_FLOAT32)l_hi;
+                const __m128 l_lo_v = _mm_set1_ps(l_lo_f);
+                const __m128 l_hi_v = _mm_set1_ps(l_hi_f);
+                const __m128i l_shift_v = _mm_set1_epi32(l_tccp->m_dc_level_shift);
+                for (j = 0; j < l_height; ++j) {
+                    for (i = 0; i + 4 <= l_width; i += 4) {
+                        __m128 l_v = _mm_loadu_ps((const OPJ_FLOAT32 *) l_current_ptr);
+                        l_v = _mm_min_ps(_mm_max_ps(l_v, l_lo_v), l_hi_v);
+                        _mm_storeu_si128((__m128i *) l_current_ptr,
+                                         _mm_add_epi32(_mm_cvtps_epi32(l_v), l_shift_v));
+                        l_current_ptr += 4;
+                    }
+                    for (; i < l_width; ++i) {
+                        OPJ_FLOAT32 l_value = *((OPJ_FLOAT32 *) l_current_ptr);
+                        l_value = l_value > l_lo_f ? l_value : l_lo_f;
+                        l_value = l_value < l_hi_f ? l_value : l_hi_f;
+                        *l_current_ptr = (OPJ_INT32)opj_lrintf(l_value) +
+                                         l_tccp->m_dc_level_shift;
+                        ++l_current_ptr;
+                    }
+                    l_current_ptr += l_stride;
+                }
+                continue;
+            }
+#endif
             for (j = 0; j < l_height; ++j) {
                 for (i = 0; i < l_width; ++i) {
                     OPJ_FLOAT32 l_value = *((OPJ_FLOAT32 *) l_current_ptr);
