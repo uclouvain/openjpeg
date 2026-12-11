@@ -379,6 +379,11 @@ void OPJ_CALLCONV decode_jpip(jpip_dec_param_t *dec)
 {
     parse_JPIPstream(dec->jpipstream, dec->jpiplen, 0, dec->msgqueue);
 
+    if (!dec->msgqueue->first) {
+        fprintf(stderr, "Error: no message in the JPT/JPP stream\n");
+        return;
+    }
+
     if (dec->metadatalist) { /* JP2 encoding*/
         parse_metamsg(dec->msgqueue, dec->jpipstream, dec->jpiplen, dec->metadatalist);
         dec->ihdrbox = gene_ihdrbox(dec->metadatalist, dec->jpipstream);

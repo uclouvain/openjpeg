@@ -59,10 +59,24 @@ void handle_JPIPstreamMSG(SOCKET connected_socket, cachelist_param_t *cachelist,
                                     streamlen);
     opj_free(newjpipstream);
 
+    if (!msgqueue->last) {
+        fprintf(stderr, "Error: no message in the JPIP stream\n");
+        if (target) {
+            opj_free(target);
+        }
+        if (tid) {
+            opj_free(tid);
+        }
+        if (cid) {
+            opj_free(cid);
+        }
+        response_signal(connected_socket, OPJ_FALSE);
+        return;
+    }
+
     metadatalist = gene_metadatalist();
     parse_metamsg(msgqueue, *jpipstream, *streamlen, metadatalist);
 
-    assert(msgqueue->last);
     assert(msgqueue->last->csn < INT_MAX);
     /* cid registration*/
     if (target != NULL) {
