@@ -1422,13 +1422,19 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                 continue;
             }
 
-            if (partial_buffer || l_cblk->corrupted) {
-                /* if a previous segment in this packet couldn't be decoded,
-                 * or if this code block was corrupted in a previous layer,
-                 * then mark it as corrupted.
-                 */
+            if (l_cblk->corrupted) {
+                /* this code block was corrupted in a previous layer */
                 l_cblk->numchunks = 0;
-                l_cblk->corrupted = OPJ_TRUE;
+                continue;
+            }
+
+            if (partial_buffer) {
+                /* A previous segment in this packet was cut off by the end of
+                 * the codestream, so this code block's data for this layer is
+                 * missing too. Keep the data it received in previous layers,
+                 * so that it decodes at the quality of the last complete
+                 * layer, rather than discarding it.
+                 */
                 continue;
             }
 
@@ -1461,12 +1467,19 @@ static OPJ_BOOL opj_t2_read_packet_data(opj_t2_t* p_t2,
                                       "read: segment too long (%d) with max (%d) for codeblock %d (p=%d, b=%d, r=%d, c=%d)\n",
                                       l_seg->newlen, p_max_length, cblkno, p_pi->precno, bandno, p_pi->resno,
                                       p_pi->compno);
-                        /* skip this codeblock (and following ones in this
-                         * packet) since it is a partial read
+                        /* The codestream ends inside this segment (a partial
+                         * read). Skip this layer's data for this code block
+                         * (and the following ones in this packet), but keep
+                         * what they received in previous layers: only whole
+                         * segments are added, so the passes recorded so far
+                         * still match the data held.
                          */
                         partial_buffer = OPJ_TRUE;
-                        l_cblk->corrupted = OPJ_TRUE;
-                        l_cblk->numchunks = 0;
+                        if (l_seg->numpasses == 0) {
+                            /* drop the segment opened for this layer: it
+                             * holds no data */
+                            --l_cblk->numsegs;
+                        }
                         break;
                     }
                 }
