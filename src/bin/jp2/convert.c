@@ -1238,12 +1238,8 @@ opj_image_t* pgxtoimage(const char *filename, opj_cparameters_t *parameters)
 
     cmptparm.x0 = (OPJ_UINT32)parameters->image_offset_x0;
     cmptparm.y0 = (OPJ_UINT32)parameters->image_offset_y0;
-    cmptparm.w = !cmptparm.x0 ? (OPJ_UINT32)((w - 1) * parameters->subsampling_dx +
-                 1) : cmptparm.x0 + (OPJ_UINT32)(w - 1) * (OPJ_UINT32)parameters->subsampling_dx
-                 + 1;
-    cmptparm.h = !cmptparm.y0 ? (OPJ_UINT32)((h - 1) * parameters->subsampling_dy +
-                 1) : cmptparm.y0 + (OPJ_UINT32)(h - 1) * (OPJ_UINT32)parameters->subsampling_dy
-                 + 1;
+    cmptparm.w = (OPJ_UINT32)w;
+    cmptparm.h = (OPJ_UINT32)h;
 
     if (sign == '-') {
         cmptparm.sgnd = 1;
@@ -1277,9 +1273,11 @@ opj_image_t* pgxtoimage(const char *filename, opj_cparameters_t *parameters)
     }
     /* set image offset and reference grid */
     image->x0 = cmptparm.x0;
-    image->y0 = cmptparm.x0;
-    image->x1 = cmptparm.w;
-    image->y1 = cmptparm.h;
+    image->y0 = cmptparm.y0;
+    image->x1 = cmptparm.x0 + (OPJ_UINT32)(w - 1) *
+                (OPJ_UINT32)parameters->subsampling_dx + 1;
+    image->y1 = cmptparm.y0 + (OPJ_UINT32)(h - 1) *
+                (OPJ_UINT32)parameters->subsampling_dy + 1;
 
     /* set image data */
 
