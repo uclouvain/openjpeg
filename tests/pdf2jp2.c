@@ -85,7 +85,8 @@ int main(int argc, char *argv[])
       const ptrdiff_t diff = ret - haystack;
       assert( diff >= 0 );
       /*fprintf( stdout, "Found it: %lx\n", (ptrdiff_t)cpos - (ptrdiff_t)hlen + diff);*/
-      offsets[c++] = (ptrdiff_t)cpos - (ptrdiff_t)hlen + diff;
+      if( c < NUMJP2 )         
+        offsets[c++] = (ptrdiff_t)cpos - (ptrdiff_t)hlen + diff;
       }
     cont = (nread == flen);
     memcpy( haystack, haystack + nread, nlen );
@@ -118,7 +119,7 @@ int main(int argc, char *argv[])
       FILE *jp2;
       int j;
       char jp2fn[512];
-      sprintf( jp2fn, "%s.%d.jp2", filename, i );
+      snprintf( jp2fn, sizeof(jp2fn), "%s.%d.jp2", filename, i );
       jp2 = fopen( jp2fn, "wb" );
       for( j = 0; j < len; ++j )
         {
