@@ -58,6 +58,9 @@ opj_sparse_array_int32_t* opj_sparse_array_int32_create(OPJ_UINT32 width,
 
     sa = (opj_sparse_array_int32_t*) opj_calloc(1,
             sizeof(opj_sparse_array_int32_t));
+    if (sa == NULL) {
+        return NULL;
+    }
     sa->width = width;
     sa->height = height;
     sa->block_width = block_width;
