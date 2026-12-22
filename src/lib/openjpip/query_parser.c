@@ -67,10 +67,14 @@ query_param_t * get_initquery(void);
  *
  * @param[in] stringptr pointer to the beginning of the parsing string
  * @param[out] fieldname string to copy the field name, if not found, NULL
+ * @param[in] fieldname_size size of the fieldname buffer
  * @param[out] fieldval string to copy the field value, if not found, NULL
+ * @param[in] fieldval_size size of the fieldval buffer
  * @return pointer to the next field string, if there is none, NULL
  */
-char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval);
+char * get_fieldparam(const char *stringptr, char *fieldname,
+                      size_t fieldname_size, char *fieldval,
+                      size_t fieldval_size);
 
 void parse_cclose(char *src, query_param_t *query_param);
 void parse_metareq(char *field, query_param_t *query_param);
@@ -97,7 +101,8 @@ query_param_t * parse_query(const char *query_string)
 
     while (pquery != NULL) {
 
-        pquery = get_fieldparam(pquery, fieldname, fieldval);
+        pquery = get_fieldparam(pquery, fieldname, sizeof(fieldname), fieldval,
+                                sizeof(fieldval));
 
         if (fieldname[0] != '\0') {
             if (strcasecmp(fieldname, "target") == 0) {
@@ -208,14 +213,35 @@ query_param_t * get_initquery(void)
 }
 
 
-char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval)
+/**
+ * Copy the first len characters of src into dst, truncating the copy so that
+ * it always fits in dst, and NUL-terminate it.
+ *
+ * Everything the query parser copies comes straight from the raw
+ * QUERY_STRING of a JPIP request, so no copy may be longer than the fixed
+ * size buffer it is copied to.
+ */
+static void copy_bounded(char *dst, size_t dst_size, const char *src,
+                         size_t len)
+{
+    if (len >= dst_size) {
+        len = dst_size - 1;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+char * get_fieldparam(const char *stringptr, char *fieldname,
+                      size_t fieldname_size, char *fieldval,
+                      size_t fieldval_size)
 {
     char *eqp, *andp, *nexfieldptr;
+    size_t len;
 
     if ((eqp = strchr(stringptr, '=')) == NULL) {
         fprintf(stderr, "= not found\n");
-        strcpy(fieldname, "");
-        strcpy(fieldval, "");
+        copy_bounded(fieldname, fieldname_size, "", 0);
+        copy_bounded(fieldval, fieldval_size, "", 0);
         return NULL;
     }
     if ((andp = strchr(stringptr, '&')) == NULL) {
@@ -225,12 +251,11 @@ char * get_fieldparam(const char *stringptr, char *fieldname, char *fieldval)
         nexfieldptr = andp + 1;
     }
 
-    assert((size_t)(eqp - stringptr));
-    strncpy(fieldname, stringptr, (size_t)(eqp - stringptr));
-    fieldname[eqp - stringptr] = '\0';
+    len = (size_t)(eqp - stringptr);
+    assert(len);
+    copy_bounded(fieldname, fieldname_size, stringptr, len);
     assert(andp - eqp - 1 >= 0);
-    strncpy(fieldval, eqp + 1, (size_t)(andp - eqp - 1));
-    fieldval[andp - eqp - 1] = '\0';
+    copy_bounded(fieldval, fieldval_size, eqp + 1, (size_t)(andp - eqp - 1));
 
     return nexfieldptr;
 }
@@ -324,25 +349,30 @@ void parse_metareq(char *field, query_param_t *query_param)
     char *ptr, *src;
     int numofboxreq = 0;
 
-    memset(req_box_prop, 0, 20);
+    memset(req_box_prop, 0, sizeof(req_box_prop));
 
     /* req-box-prop*/
     ptr = strchr(field, '[');
+    if (ptr == NULL) {
+        return;
+    }
     ptr++;
     src = ptr;
-    while (*ptr != ']') {
+    /* Stop at the closing ']' or at the end of the field, whichever comes
+     * first: a field that is not terminated by ']' must not walk past it. */
+    while (*ptr != ']' && *ptr != '\0') {
         if (*ptr == ';') {
-            assert(ptr - src >= 0);
-            strncpy(req_box_prop, src, (size_t)(ptr - src));
+            copy_bounded(req_box_prop, sizeof(req_box_prop), src,
+                         (size_t)(ptr - src));
             parse_req_box_prop(req_box_prop, numofboxreq++, query_param);
             ptr++;
             src = ptr;
-            memset(req_box_prop, 0, 20);
+            memset(req_box_prop, 0, sizeof(req_box_prop));
         }
         ptr++;
     }
-    assert(ptr - src >= 0);
-    strncpy(req_box_prop, src, (size_t)(ptr - src));
+    copy_bounded(req_box_prop, sizeof(req_box_prop), src,
+                 (size_t)(ptr - src));
 
     parse_req_box_prop(req_box_prop, numofboxreq++, query_param);
 
@@ -362,6 +392,10 @@ void parse_metareq(char *field, query_param_t *query_param)
 void parse_req_box_prop(char *req_box_prop, int idx, query_param_t *query_param)
 {
     char *ptr;
+
+    if (idx < 0 || idx >= MAX_NUMOFBOX) {
+        return;
+    }
 
     if (*req_box_prop == '*') {
         query_param->box_type[idx][0] = '*';
