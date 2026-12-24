@@ -181,7 +181,13 @@ void delete_auxresponse(aux_response_param_t **auxresponse)
  */
 OPJ_BOOL identify_cid(SOCKET connected_socket, char refcid[], FILE *fp);
 
-OPJ_BOOL recv_ack(SOCKET connected_socket, void *data);
+typedef enum {
+    ACK_IO_ERROR = -1,
+    ACK_MISMATCH = 0,
+    ACK_MATCH = 1
+} ack_status_t;
+
+ack_status_t recv_ack(SOCKET connected_socket, void *data);
 
 #ifdef _WIN32
 unsigned __stdcall aux_streaming(void *arg)
@@ -193,6 +199,7 @@ void * aux_streaming(void *arg)
     unsigned char *chunk, *ptr;
     OPJ_SIZE_T maxLenOfBody, remlen, chunklen, bodylen;
     const OPJ_SIZE_T headlen = 8;
+    ack_status_t status;
 
     aux_response_param_t *auxresponse = (aux_response_param_t *)arg;
 
@@ -222,7 +229,11 @@ void * aux_streaming(void *arg)
 
                 do {
                     send_stream(connected_socket, chunk, chunklen);
-                } while (!recv_ack(connected_socket, chunk));
+                    status = recv_ack(connected_socket, chunk);
+                } while (status == ACK_MISMATCH);
+                if (status == ACK_IO_ERROR) {
+                    break;
+                }
 
                 remlen -= bodylen;
                 ptr += bodylen;
@@ -271,20 +282,25 @@ OPJ_BOOL identify_cid(SOCKET connected_socket, char refcid[], FILE *fp)
     return succeed;
 }
 
-OPJ_BOOL recv_ack(SOCKET connected_socket, void *data)
+ack_status_t recv_ack(SOCKET connected_socket, void *data)
 {
     char *header;
-    OPJ_BOOL succeed;
+    ack_status_t result;
 
     header = receive_stream(connected_socket, 8);
 
-    if (memcmp(header, data, 8) != 0) {
-        succeed = OPJ_FALSE;
+    /* Never pass a NULL pointer to memcmp(). */
+    if (header == NULL) {
+        return ACK_IO_ERROR;
+    }
+
+    if (memcmp(header, data, 8) == 0) {
+        result = ACK_MATCH;
     } else {
-        succeed = OPJ_TRUE;
+        result = ACK_MISMATCH;
     }
 
     opj_free(header);
 
-    return succeed;
+    return result;
 }
