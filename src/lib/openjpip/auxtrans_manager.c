@@ -191,7 +191,7 @@ void * aux_streaming(void *arg)
 {
     SOCKET connected_socket;
     unsigned char *chunk, *ptr;
-    OPJ_SIZE_T maxLenOfBody, remlen, chunklen;
+    OPJ_SIZE_T maxLenOfBody, remlen, chunklen, bodylen;
     const OPJ_SIZE_T headlen = 8;
 
     aux_response_param_t *auxresponse = (aux_response_param_t *)arg;
@@ -212,20 +212,20 @@ void * aux_streaming(void *arg)
             while (0 < remlen) {
                 memset(chunk, 0, auxresponse->maxlenPerFrame);
 
-                chunklen = remlen < maxLenOfBody ? remlen : maxLenOfBody;
-                chunklen += headlen;
+                bodylen = remlen < maxLenOfBody ? remlen : maxLenOfBody;
+                chunklen = bodylen + headlen;
 
                 chunk[0] = (chunklen >> 8) & 0xff;
                 chunk[1] = chunklen & 0xff;
 
-                memcpy(chunk + headlen, ptr, chunklen - headlen);
+                memcpy(chunk + headlen, ptr, bodylen);
 
                 do {
                     send_stream(connected_socket, chunk, chunklen);
                 } while (!recv_ack(connected_socket, chunk));
 
-                remlen -= maxLenOfBody;
-                ptr += maxLenOfBody;
+                remlen -= bodylen;
+                ptr += bodylen;
             }
             if (close_socket(connected_socket) != 0) {
                 perror("close");
