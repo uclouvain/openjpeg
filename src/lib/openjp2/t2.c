@@ -1666,8 +1666,17 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
 
     if (l_nb_segs > cblk->m_current_max_segs) {
         opj_tcd_seg_t* new_segs;
+        /* Grow geometrically: fixed-size growth makes the realloc
+         * count (and copying) quadratic in the segment count. */
         OPJ_UINT32 l_m_current_max_segs = cblk->m_current_max_segs +
                                           OPJ_J2K_DEFAULT_NB_SEGS;
+        if (cblk->m_current_max_segs <= 0x7fffffffU / 2 &&
+                l_m_current_max_segs < 2 * cblk->m_current_max_segs) {
+            l_m_current_max_segs = 2 * cblk->m_current_max_segs;
+        }
+        if (l_m_current_max_segs < l_nb_segs) {
+            l_m_current_max_segs = l_nb_segs;
+        }
 
         new_segs = (opj_tcd_seg_t*) opj_realloc(cblk->segs,
                                                 l_m_current_max_segs * sizeof(opj_tcd_seg_t));
@@ -1676,8 +1685,9 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
             return OPJ_FALSE;
         }
         cblk->segs = new_segs;
-        memset(new_segs + cblk->m_current_max_segs,
-               0, OPJ_J2K_DEFAULT_NB_SEGS * sizeof(opj_tcd_seg_t));
+        memset(new_segs + cblk->m_current_max_segs, 0,
+               (l_m_current_max_segs - cblk->m_current_max_segs) *
+               sizeof(opj_tcd_seg_t));
         cblk->m_current_max_segs = l_m_current_max_segs;
     }
 
