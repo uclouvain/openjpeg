@@ -1567,7 +1567,14 @@ static OPJ_BOOL opj_jp2_read_colr(opj_jp2_t *jp2,
     } else if (jp2->meth == 2) {
         /* ICC profile */
         OPJ_INT32 it_icc_value = 0;
-        OPJ_INT32 icc_len = (OPJ_INT32)p_colr_header_size - 3;
+        OPJ_INT32 icc_len;
+
+        if (p_colr_header_size <= 3) {
+            opj_event_msg(p_manager, EVT_ERROR, "Bad COLR header box (bad size: %d)\n",
+                          p_colr_header_size);
+            return OPJ_FALSE;
+        }
+        icc_len = (OPJ_INT32)p_colr_header_size - 3;
 
         jp2->color.icc_profile_len = (OPJ_UINT32)icc_len;
         jp2->color.icc_profile_buf = (OPJ_BYTE*) opj_calloc(1, (size_t)icc_len);
