@@ -3072,10 +3072,26 @@ static OPJ_BOOL opj_j2k_read_qcd(opj_j2k_t *p_j2k,
                                  opj_event_mgr_t * p_manager
                                 )
 {
+    opj_tcp_t *l_tcp = 00;
+
     /* preconditions */
     assert(p_header_data != 00);
     assert(p_j2k != 00);
     assert(p_manager != 00);
+
+    l_tcp = p_j2k->m_specific_param.m_decoder.m_state == J2K_STATE_TPH ?
+            &p_j2k->m_cp.tcps[p_j2k->m_current_tile_number] :
+            p_j2k->m_specific_param.m_decoder.m_default_tcp;
+
+    /* Only one QCD per header: a repeated QCD marker copies the
+     * quantization parameters to all components again, so a tiny marker
+     * repeated many times amplifies into large memcpy work when the
+     * component count is high. */
+    if (l_tcp->qcd) {
+        opj_event_msg(p_manager, EVT_ERROR,
+                      "QCD marker already read. No more than one QCD marker per tile.\n");
+        return OPJ_FALSE;
+    }
 
     if (! opj_j2k_read_SQcd_SQcc(p_j2k, 0, p_header_data, &p_header_size,
                                  p_manager)) {
@@ -3087,6 +3103,8 @@ static OPJ_BOOL opj_j2k_read_qcd(opj_j2k_t *p_j2k,
         opj_event_msg(p_manager, EVT_ERROR, "Error reading QCD marker\n");
         return OPJ_FALSE;
     }
+
+    l_tcp->qcd = 1;
 
     /* Apply the quantization parameters to other components of the current tile or the m_default_tcp */
     opj_j2k_copy_tile_quantization_parameters(p_j2k);
@@ -9233,6 +9251,7 @@ static OPJ_BOOL opj_j2k_copy_default_tcp_and_create_tcd(opj_j2k_t * p_j2k,
         memcpy(l_tcp, l_default_tcp, sizeof(opj_tcp_t));
         /* Initialize some values of the current tile coding parameters*/
         l_tcp->cod = 0;
+        l_tcp->qcd = 0;
         l_tcp->ppt = 0;
         l_tcp->ppt_data = 00;
         l_tcp->m_current_tile_part_number = -1;
